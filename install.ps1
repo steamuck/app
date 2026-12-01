@@ -80,5 +80,5 @@ finally {
 
 Write-Host ''
 Write-Host "  Kurulum tamam. Surum: $($release.tag_name)" -ForegroundColor Green
-Write-Host '  Steam''i acip steamuck.gg uzerinden cihaz baglayin.'
+Write-Host '  Steam''i acip steamuck.com uzerinden cihaz baglayin.'
 Write-Host ''
