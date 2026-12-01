@@ -1,0 +1,10 @@
+*.zip
+*.dll
+*.pdb
+*.lib
+*.exp
+*.obj
+_dll_staging/
+*.user
+.DS_Store
+Thumbs.db
