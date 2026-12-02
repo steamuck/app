@@ -1,12 +1,5 @@
 ﻿#Requires -Version 5.1
-<#
-.SYNOPSIS
-  Steamuck tek komutluk kurulum. Steam klasörüne DLL'leri indirir ve kopyalar.
-.NOTES
-  Kaynak: https://github.com/steamuck/app
-#>
 $ErrorActionPreference = 'Stop'
-
 $Repo = 'steamuck/app'
 $AssetName = 'steamuck-windows-x64.zip'
 $ReleaseApi = "https://api.github.com/repos/$Repo/releases/latest"
@@ -29,30 +22,57 @@ function Get-SteamPath {
   $candidates | Select-Object -Unique | Where-Object { Test-Path (Join-Path $_ 'steam.exe') } | Select-Object -First 1
 }
 
-Write-Host ''
-Write-Host '  Steamuck kurulum' -ForegroundColor Cyan
-Write-Host ''
+function Write-Roast([string]$text) {
+  Write-Host ("`r" + (" " * 96) + "`r") -NoNewline
+  Write-Host ("  " + $text) -NoNewline
+}
+
+$roast = @(
+  'Steam yine "guncelleniyor" diyor, biz de ona inanmiyoruz...',
+  'Valve saati ile gercek saat arasinda 3 isik yili var.',
+  'Steam: "Neredeyse hazir." Biz: "2014''ten beri mi?"',
+  'Kutuphane yuklenirken kahve icilir, belki de iki.',
+  'Overlay acildi, FPS veda mektubu yazdi.',
+  'Indirme hizi: potansiyel. Gercek: efsane.',
+  'Steamuck geliyor; Steam panik derlemesi yapiyor.',
+  'Bir gun Steam hizli acilirsa tarih kitaplarina gecer.'
+)
 
 $steam = Get-SteamPath
 if (-not $steam) {
-  Write-Host 'Steam klasoru bulunamadi. Steam kurulu mu?' -ForegroundColor Red
+  Write-Host ''
+  Write-Host '  Steam bulunamadi.' -ForegroundColor Red
+  Write-Host ''
   exit 1
 }
-Write-Host "  Steam: $steam"
 
-$steamProc = Get-Process -Name 'steam' -ErrorAction SilentlyContinue
-if ($steamProc) {
-  Write-Host '  Steam kapatiliyor...'
+Write-Host ''
+$i = 0
+Write-Roast $roast[$i]
+
+if (Get-Process -Name 'steam' -ErrorAction SilentlyContinue) {
+  Write-Roast 'Steam''i kibarca (zorla) ugurluyoruz...'
   Stop-Process -Name 'steam' -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 2
 }
 
-Write-Host '  Son surum indiriliyor...'
 $headers = @{ 'User-Agent' = 'steamuck-install'; 'Accept' = 'application/vnd.github+json' }
-$release = Invoke-RestMethod -Uri $ReleaseApi -Headers $headers
-$asset = $release.assets | Where-Object { $_.name -eq $AssetName } | Select-Object -First 1
+$release = $null
+$asset = $null
+try {
+  Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
+  $release = Invoke-RestMethod -Uri $ReleaseApi -Headers $headers
+  $asset = $release.assets | Where-Object { $_.name -eq $AssetName } | Select-Object -First 1
+} catch {
+  Write-Host ''
+  Write-Host '  Indirme basarisiz.' -ForegroundColor Red
+  Write-Host ''
+  exit 1
+}
 if (-not $asset) {
-  Write-Host "  Release icinde $AssetName bulunamadi." -ForegroundColor Red
+  Write-Host ''
+  Write-Host '  Surum bulunamadi.' -ForegroundColor Red
+  Write-Host ''
   exit 1
 }
 
@@ -60,25 +80,33 @@ $tmp = Join-Path $env:TEMP ("steamuck-install-" + [guid]::NewGuid().ToString('N'
 New-Item -ItemType Directory -Path $tmp | Out-Null
 $zip = Join-Path $tmp $AssetName
 try {
+  Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -Headers $headers
+  Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
   Expand-Archive -Path $zip -DestinationPath $tmp -Force
 
-  $needed = @('steamuck.dll', 'dwmapi.dll', 'xinput1_4.dll')
-  foreach ($name in $needed) {
+  foreach ($name in @('steamuck.dll', 'dwmapi.dll', 'xinput1_4.dll')) {
+    Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
     $src = Get-ChildItem -Path $tmp -Filter $name -Recurse -File | Select-Object -First 1
-    if (-not $src) {
-      throw "Arsivde $name yok."
-    }
-    $dest = Join-Path $steam $name
-    Copy-Item -LiteralPath $src.FullName -Destination $dest -Force
-    Write-Host "  + $name"
+    if (-not $src) { throw 'Paket eksik.' }
+    Copy-Item -LiteralPath $src.FullName -Destination (Join-Path $steam $name) -Force
   }
+
+  $tag = ($release.tag_name -replace '^v', '')
+  Set-Content -Path (Join-Path $steam 'steamuck.version') -Value $tag -Encoding ascii -NoNewline
+}
+catch {
+  Write-Host ''
+  Write-Host '  Kurulum yarida kaldi.' -ForegroundColor Red
+  Write-Host ''
+  exit 1
 }
 finally {
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host ''
-Write-Host "  Kurulum tamam. Surum: $($release.tag_name)" -ForegroundColor Green
-Write-Host '  Steam''i acip steamuck.com uzerinden cihaz baglayin.'
+Write-Roast 'Steam hâlâ ısınırken Steamuck çoktan hazır.'
+Start-Sleep -Milliseconds 900
+Write-Host ("`r" + (" " * 96) + "`r") -NoNewline
+Write-Host '  Tamam.' -ForegroundColor Green
 Write-Host ''
