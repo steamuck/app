@@ -1,4 +1,3 @@
-﻿#Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $Repo = 'steamuck/app'
 $AssetName = 'steamuck-windows-x64.zip'
@@ -105,7 +104,7 @@ finally {
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Roast 'Steam hâlâ ısınırken Steamuck çoktan hazır.'
+Write-Roast 'Steam hala isinirken Steamuck coktan hazir.'
 Start-Sleep -Milliseconds 900
 Write-Host ("`r" + (" " * 96) + "`r") -NoNewline
 Write-Host '  Tamam.' -ForegroundColor Green

@@ -1,4 +1,3 @@
-﻿#Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 
 function Get-SteamPath {
@@ -32,7 +31,7 @@ $roast = @(
   'Bir indirme cubugu daha eksildi, evren dengelendi.',
   'Steamuck cekiliyor; Steam yine tek basina kaldi.',
   'Temizlik sirasi: once izler, sonra gurultu.',
-  'Bittiğinde Steam yine "hazir" diyecek. Inanma.'
+  'Bittiginde Steam yine "hazir" diyecek. Inanma.'
 )
 
 Write-Host ''
