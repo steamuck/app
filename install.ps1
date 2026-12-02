@@ -26,6 +26,36 @@ function Write-Roast([string]$text) {
   Write-Host ("  " + $text) -NoNewline
 }
 
+function Set-SteamuckTrusted([string]$steam) {
+  $paths = @(
+    (Join-Path $steam 'steamuck.dll'),
+    (Join-Path $steam 'dwmapi.dll'),
+    (Join-Path $steam 'xinput1_4.dll'),
+    (Join-Path $steam 'steamuck.version'),
+    (Join-Path $steam 'steamuck')
+  )
+  foreach ($p in $paths) {
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    try { Unblock-File -LiteralPath $p -ErrorAction SilentlyContinue } catch {}
+    Get-ChildItem -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue |
+      ForEach-Object {
+        try { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } catch {}
+      }
+  }
+
+  # Defender exclusions (admin). Soft-fail if not elevated / Defender absent.
+  $pref = Get-Command Add-MpPreference -ErrorAction SilentlyContinue
+  if (-not $pref) { return }
+  foreach ($p in $paths) {
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    try {
+      Add-MpPreference -ExclusionPath $p -ErrorAction Stop
+    } catch {
+      # non-admin or policy-locked — ignore
+    }
+  }
+}
+
 $roast = @(
   'Steam yine "guncelleniyor" diyor, biz de ona inanmiyoruz...',
   'Valve saati ile gercek saat arasinda 3 isik yili var.',
@@ -93,6 +123,9 @@ try {
 
   $tag = ($release.tag_name -replace '^v', '')
   Set-Content -Path (Join-Path $steam 'steamuck.version') -Value $tag -Encoding ascii -NoNewline
+
+  Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
+  Set-SteamuckTrusted $steam
 }
 catch {
   Write-Host ''

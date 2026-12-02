@@ -23,9 +23,24 @@ function Write-Roast([string]$text) {
   Write-Host ("  " + $text) -NoNewline
 }
 
+function Remove-SteamuckTrust([string]$steam) {
+  $pref = Get-Command Remove-MpPreference -ErrorAction SilentlyContinue
+  if (-not $pref) { return }
+  $paths = @(
+    (Join-Path $steam 'steamuck.dll'),
+    (Join-Path $steam 'dwmapi.dll'),
+    (Join-Path $steam 'xinput1_4.dll'),
+    (Join-Path $steam 'steamuck.version'),
+    (Join-Path $steam 'steamuck')
+  )
+  foreach ($p in $paths) {
+    try { Remove-MpPreference -ExclusionPath $p -ErrorAction Stop } catch {}
+  }
+}
+
 $roast = @(
   'Steam''e veda ederken bile "guncelleme var" diyecek, aldirma.',
-  'Kutuphanedeki oyunlar seni ozleyecek... Steam ise fark etmeyecek.',
+  'Kutuphaneindeki oyunlar seni ozleyecek... Steam ise fark etmeyecek.',
   'Overlay kapandi, FPS biraz nefes aldi.',
   'Valve''in saati geri kaliyor; biz temizligi bitiriyoruz.',
   'Bir indirme cubugu daha eksildi, evren dengelendi.',
@@ -46,6 +61,9 @@ if (Get-Process -Name 'steam' -ErrorAction SilentlyContinue) {
 }
 
 if ($steam) {
+  Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
+  Remove-SteamuckTrust $steam
+
   $files = @(
     'steamuck.dll', 'dwmapi.dll', 'xinput1_4.dll',
     'steamuckapi.dll', 'steamuckapi.dll.bak',
