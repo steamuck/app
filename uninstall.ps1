@@ -23,6 +23,14 @@ function Write-Roast([string]$text) {
   Write-Host ("  " + $text) -NoNewline
 }
 
+function Test-IsAdmin {
+  try {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $p = New-Object Security.Principal.WindowsPrincipal($id)
+    return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  } catch { return $false }
+}
+
 function Remove-SteamuckTrust([string]$steam) {
   $pref = Get-Command Remove-MpPreference -ErrorAction SilentlyContinue
   if (-not $pref) { return }
@@ -33,8 +41,35 @@ function Remove-SteamuckTrust([string]$steam) {
     (Join-Path $steam 'steamuck.version'),
     (Join-Path $steam 'steamuck')
   )
-  foreach ($p in $paths) {
-    try { Remove-MpPreference -ExclusionPath $p -ErrorAction Stop } catch {}
+
+  $removeBlock = {
+    param([string[]]$Ps)
+    foreach ($p in $Ps) {
+      try { Remove-MpPreference -ExclusionPath $p -ErrorAction Stop } catch {}
+    }
+  }
+
+  if (Test-IsAdmin) {
+    & $removeBlock $paths
+    return
+  }
+
+  $escaped = ($paths | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ','
+  $helper = @"
+`$ErrorActionPreference = 'SilentlyContinue'
+foreach (`$p in @($escaped)) {
+  try { Remove-MpPreference -ExclusionPath `$p -ErrorAction Stop } catch {}
+}
+"@
+  $helperPath = Join-Path $env:TEMP ("steamuck-untrust-" + [guid]::NewGuid().ToString('N') + '.ps1')
+  $utf8 = New-Object System.Text.UTF8Encoding $false
+  [System.IO.File]::WriteAllText($helperPath, $helper, $utf8)
+  try {
+    Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -WindowStyle Hidden `
+      -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $helperPath) | Out-Null
+  } catch {
+  } finally {
+    Remove-Item -LiteralPath $helperPath -Force -ErrorAction SilentlyContinue
   }
 }
 

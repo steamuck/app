@@ -26,6 +26,14 @@ function Write-Roast([string]$text) {
   Write-Host ("  " + $text) -NoNewline
 }
 
+function Test-IsAdmin {
+  try {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $p = New-Object Security.Principal.WindowsPrincipal($id)
+    return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  } catch { return $false }
+}
+
 function Set-SteamuckTrusted([string]$steam) {
   $paths = @(
     (Join-Path $steam 'steamuck.dll'),
@@ -43,16 +51,51 @@ function Set-SteamuckTrusted([string]$steam) {
       }
   }
 
-  # Defender exclusions (admin). Soft-fail if not elevated / Defender absent.
+  # Defender exclusions — require admin; elevate once if needed so files aren't quarantined.
   $pref = Get-Command Add-MpPreference -ErrorAction SilentlyContinue
   if (-not $pref) { return }
-  foreach ($p in $paths) {
-    if (-not (Test-Path -LiteralPath $p)) { continue }
-    try {
-      Add-MpPreference -ExclusionPath $p -ErrorAction Stop
-    } catch {
-      # non-admin or policy-locked — ignore
+
+  $existing = @()
+  try {
+    $existing = @((Get-MpPreference -ErrorAction Stop).ExclusionPath)
+  } catch {
+    $existing = @()
+  }
+  $need = @($paths | Where-Object { (Test-Path -LiteralPath $_) -and ($existing -notcontains $_) })
+  if ($need.Count -eq 0) { return }
+
+  $addBlock = {
+    param([string[]]$Ps)
+    foreach ($p in $Ps) {
+      try { Add-MpPreference -ExclusionPath $p -ErrorAction Stop } catch {}
     }
+  }
+
+  if (Test-IsAdmin) {
+    & $addBlock $need
+    return
+  }
+
+  # UAC prompt — one elevated helper so exclusions stick without re-running install as admin.
+  $escaped = ($need | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ','
+  $helper = @"
+`$ErrorActionPreference = 'SilentlyContinue'
+foreach (`$p in @($escaped)) {
+  try { Add-MpPreference -ExclusionPath `$p -ErrorAction Stop } catch {}
+}
+"@
+  $helperPath = Join-Path $env:TEMP ("steamuck-trust-" + [guid]::NewGuid().ToString('N') + '.ps1')
+  # UTF-8 no BOM — avoids irm|iex style parser issues if ever re-run.
+  $utf8 = New-Object System.Text.UTF8Encoding $false
+  [System.IO.File]::WriteAllText($helperPath, $helper, $utf8)
+  try {
+    $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+      -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $helperPath)
+    if ($p.ExitCode -ne 0) { return }
+  } catch {
+    # User declined UAC or elevation unavailable — Unblock-File above still applied.
+  } finally {
+    Remove-Item -LiteralPath $helperPath -Force -ErrorAction SilentlyContinue
   }
 }
 
@@ -111,14 +154,19 @@ $zip = Join-Path $tmp $AssetName
 try {
   Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -Headers $headers
+  try { Unblock-File -LiteralPath $zip -ErrorAction SilentlyContinue } catch {}
   Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
   Expand-Archive -Path $zip -DestinationPath $tmp -Force
+  Get-ChildItem -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue |
+    ForEach-Object { try { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } catch {} }
 
   foreach ($name in @('steamuck.dll', 'dwmapi.dll', 'xinput1_4.dll')) {
     Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
     $src = Get-ChildItem -Path $tmp -Filter $name -Recurse -File | Select-Object -First 1
     if (-not $src) { throw 'Paket eksik.' }
-    Copy-Item -LiteralPath $src.FullName -Destination (Join-Path $steam $name) -Force
+    $dest = Join-Path $steam $name
+    Copy-Item -LiteralPath $src.FullName -Destination $dest -Force
+    try { Unblock-File -LiteralPath $dest -ErrorAction SilentlyContinue } catch {}
   }
 
   $tag = ($release.tag_name -replace '^v', '')
