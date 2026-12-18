@@ -31,16 +31,15 @@ function Test-IsAdmin {
   } catch { return $false }
 }
 
-function Remove-SteamuckTrust([string]$steam) {
+function Remove-SteamuckTrust([string]$steam, [string[]]$names) {
   $pref = Get-Command Remove-MpPreference -ErrorAction SilentlyContinue
   if (-not $pref) { return }
-  $paths = @(
-    (Join-Path $steam 'steamuck.dll'),
-    (Join-Path $steam 'dwmapi.dll'),
-    (Join-Path $steam 'xinput1_4.dll'),
-    (Join-Path $steam 'steamuck.version'),
-    (Join-Path $steam 'steamuck')
-  )
+  $paths = @()
+  foreach ($n in $names) { $paths += (Join-Path $steam $n) }
+  $paths += (Join-Path $steam 'steamuck.version')
+  $paths += (Join-Path $steam 'steamuck.files')
+  $paths += (Join-Path $steam 'steamuck')
+  $paths = @($paths | Select-Object -Unique)
 
   $removeBlock = {
     param([string[]]$Ps)
@@ -96,15 +95,24 @@ if (Get-Process -Name 'steam' -ErrorAction SilentlyContinue) {
 }
 
 if ($steam) {
+  # Files recorded by install/auto-update, so a grown payload is cleaned fully.
+  $manifest = @()
+  $mf = Join-Path $steam 'steamuck.files'
+  if (Test-Path -LiteralPath $mf) {
+    $manifest = @(Get-Content -LiteralPath $mf -ErrorAction SilentlyContinue |
+      ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  }
+
   Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
-  Remove-SteamuckTrust $steam
+  Remove-SteamuckTrust $steam $manifest
 
   $files = @(
-    'steamuck.dll', 'dwmapi.dll', 'xinput1_4.dll',
+    'steamuck.dll', 'dwmapi.dll', 'xinput1_4.dll', 'UnRAR64.dll',
     'steamuckapi.dll', 'steamuckapi.dll.bak',
-    'steamuck.version', 'steamuck.toml', 'steamuckapi.toml',
+    'steamuck.version', 'steamuck.files', 'steamuck.toml', 'steamuckapi.toml',
     'opensteamtool.toml', 'version.dll.disabled'
   )
+  $files = @($files + $manifest | Select-Object -Unique)
   foreach ($name in $files) {
     Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
     $p = Join-Path $steam $name

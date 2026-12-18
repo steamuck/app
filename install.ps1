@@ -34,14 +34,13 @@ function Test-IsAdmin {
   } catch { return $false }
 }
 
-function Set-SteamuckTrusted([string]$steam) {
-  $paths = @(
-    (Join-Path $steam 'steamuck.dll'),
-    (Join-Path $steam 'dwmapi.dll'),
-    (Join-Path $steam 'xinput1_4.dll'),
-    (Join-Path $steam 'steamuck.version'),
-    (Join-Path $steam 'steamuck')
-  )
+function Set-SteamuckTrusted([string]$steam, [string[]]$names) {
+  $paths = @()
+  foreach ($n in $names) { $paths += (Join-Path $steam $n) }
+  $paths += (Join-Path $steam 'steamuck.version')
+  $paths += (Join-Path $steam 'steamuck.files')
+  $paths += (Join-Path $steam 'steamuck')
+  $paths = @($paths | Select-Object -Unique)
   foreach ($p in $paths) {
     if (-not (Test-Path -LiteralPath $p)) { continue }
     try { Unblock-File -LiteralPath $p -ErrorAction SilentlyContinue } catch {}
@@ -160,20 +159,26 @@ try {
   Get-ChildItem -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue |
     ForEach-Object { try { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } catch {} }
 
-  foreach ($name in @('steamuck.dll', 'dwmapi.dll', 'xinput1_4.dll')) {
+  # Install every DLL the package ships (not a fixed list), so new payload files
+  # (e.g. UnRAR64.dll) are delivered without editing this script each release.
+  $dlls = @(Get-ChildItem -Path $tmp -Filter '*.dll' -Recurse -File)
+  if (-not ($dlls | Where-Object { $_.Name -ieq 'steamuck.dll' })) { throw 'Paket eksik.' }
+  $copied = @()
+  foreach ($src in $dlls) {
     Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
-    $src = Get-ChildItem -Path $tmp -Filter $name -Recurse -File | Select-Object -First 1
-    if (-not $src) { throw 'Paket eksik.' }
-    $dest = Join-Path $steam $name
+    $dest = Join-Path $steam $src.Name
     Copy-Item -LiteralPath $src.FullName -Destination $dest -Force
     try { Unblock-File -LiteralPath $dest -ErrorAction SilentlyContinue } catch {}
+    $copied += $src.Name
   }
 
   $tag = ($release.tag_name -replace '^v', '')
   Set-Content -Path (Join-Path $steam 'steamuck.version') -Value $tag -Encoding ascii -NoNewline
+  # Record delivered files so uninstall removes exactly what was installed.
+  Set-Content -Path (Join-Path $steam 'steamuck.files') -Value ($copied -join "`n") -Encoding ascii
 
   Write-Roast $roast[($i = ($i + 1) % $roast.Count)]
-  Set-SteamuckTrusted $steam
+  Set-SteamuckTrusted $steam $copied
 }
 catch {
   Write-Host ''
